@@ -1,0 +1,3 @@
+# Store and check out every text file with LF line endings, on any OS.
+# A CRLF in a cloud-config ("#cloud-config\r") or a shebang breaks it on Linux.
+* text=auto eol=lf

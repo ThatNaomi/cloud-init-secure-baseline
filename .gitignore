@@ -1,0 +1,50 @@
+# --- Secrets: must never be committed -------------------------------------
+# SSH keys. Tests generate throwaway keys in a temp dir, but block any key
+# that ends up in the tree by accident (private and public halves).
+id_rsa*
+id_ecdsa*
+id_ed25519*
+*.pem
+*.key
+.keys/
+
+# Environment files (tokens, passwords). Commit only a template.
+.env
+.env.*
+!.env.example
+
+# Local overrides of cloud-configs (may contain real keys or hostnames).
+*.local.yaml
+
+# --- Python ----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+
+# --- Test and tool output --------------------------------------------------
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+junit*.xml
+*.log
+test-output/
+
+# --- Editors, OS and local tooling ------------------------------------------
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+# Created by Windows when copying files into WSL.
+*:Zone.Identifier
+# Claude Code per-user settings.
+.claude/settings.local.json
