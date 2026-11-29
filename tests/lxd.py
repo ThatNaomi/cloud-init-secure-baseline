@@ -26,10 +26,14 @@ def _lxc(
     Raises LXDError on timeout, and on a non-zero exit code when check=True.
     """
     cmd = ["lxc", *args]
+    # Never let lxc inherit our stdin: when stdin is not a terminal,
+    # `lxc launch` reads instance config from it and blocks until EOF.
+    stdin = None if input is not None else subprocess.DEVNULL
     try:
         proc = subprocess.run(
             cmd,
             input=input,
+            stdin=stdin,
             capture_output=True,
             text=True,
             errors="replace",  # never crash on non-UTF-8 output from the guest
