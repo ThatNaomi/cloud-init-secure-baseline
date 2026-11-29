@@ -18,6 +18,13 @@ class LXDError(RuntimeError):
     """An `lxc` command failed or timed out."""
 
 
+def _shorten(cmd: Sequence[str], limit: int = 60) -> str:
+    """Render a command for error messages, truncating long arguments
+    (the user-data passed to `lxc launch` can be many lines long)."""
+    parts = [a if len(a) <= limit else a[:limit] + "...<truncated>" for a in cmd]
+    return repr(parts)
+
+
 def _lxc(
     args: Sequence[str],
     *,
@@ -44,10 +51,10 @@ def _lxc(
             timeout=timeout,
         )
     except subprocess.TimeoutExpired as exc:
-        raise LXDError(f"{cmd!r} timed out after {timeout}s") from exc
+        raise LXDError(f"{_shorten(cmd)} timed out after {timeout}s") from exc
     if check and proc.returncode != 0:
         raise LXDError(
-            f"{cmd!r} exited with {proc.returncode}\n"
+            f"{_shorten(cmd)} exited with {proc.returncode}\n"
             f"stdout: {proc.stdout.strip()}\nstderr: {proc.stderr.strip()}"
         )
     return proc
