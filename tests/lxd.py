@@ -6,8 +6,12 @@ and every call has a timeout, so nothing in the test suite can hang forever.
 
 from __future__ import annotations
 
+import json
 import subprocess
+import time
 from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
 
 
 class LXDError(RuntimeError):
@@ -88,3 +92,65 @@ def run(
     """
     # "--" ends lxc's own options, so flags in cmd are not parsed by lxc.
     return _lxc(["exec", name, "--", *cmd], timeout=timeout, check=check, input=input)
+
+
+def wait_for_agent(name: str, *, timeout: float = 180, interval: float = 2) -> None:
+    """Block until `lxc exec` works in the instance.
+
+    Containers are ready at once. VMs need the LXD agent to start inside the
+    guest first; until then `lxc exec` fails even though the VM is "Running".
+    """
+    # monotonic(), not time(): immune to clock jumps (NTP, WSL resume).
+    deadline = time.monotonic() + timeout
+    last_error = ""
+    while True:
+        try:
+            proc = run(name, ["true"], timeout=15, check=False)
+            if proc.returncode == 0:
+                return
+            last_error = proc.stderr.strip()
+        except LXDError as exc:  # the exec itself hung while the agent starts
+            last_error = str(exc)
+        if time.monotonic() >= deadline:
+            raise LXDError(
+                f"{name}: lxc exec not working after {timeout}s; "
+                f"last error: {last_error}"
+            )
+        time.sleep(interval)
+
+
+@dataclass(frozen=True)
+class CloudInitStatus:
+    """Result of `cloud-init status --wait --format json`.
+
+    exit_code: 0 = done, 1 = error, 2 = done with recoverable errors
+    (warnings such as a schema validation failure). Note that with exit
+    code 2, report["status"] is still "done" and report["errors"] is empty.
+    """
+
+    exit_code: int
+    report: dict[str, Any]
+
+
+def wait_for_cloud_init(name: str, *, timeout: float = 600) -> CloudInitStatus:
+    """Block until cloud-init finishes in the instance and return its status.
+
+    Call wait_for_agent() first: in a VM, an early `lxc exec` fails and
+    this raises LXDError because the output is not cloud-init JSON.
+    The caller decides what counts as success.
+    """
+    proc = run(
+        name,
+        ["cloud-init", "status", "--wait", "--format", "json"],
+        timeout=timeout,
+        check=False,  # exit codes 1 and 2 are results, not wrapper failures
+    )
+    try:
+        report = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise LXDError(
+            f"{name}: cloud-init status output is not JSON "
+            f"(exit {proc.returncode})\nstdout: {proc.stdout[:500]}\n"
+            f"stderr: {proc.stderr.strip()}"
+        ) from exc
+    return CloudInitStatus(exit_code=proc.returncode, report=report)
