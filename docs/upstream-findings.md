@@ -92,6 +92,102 @@ matter.
 
 ---
 
+## F-003 · cloud-init: `schema --annotate` crashes with `KeyError: ''` on root-level errors
+
+| | |
+|---|---|
+| **Owner** | cloud-init (Canonical) |
+| **Upstream** | <https://github.com/canonical/cloud-init> (issues) |
+| **Component** | `cloud-init schema --annotate` (`cloudinit/config/schema.py`, `_Annotator._build_errors_by_line`) |
+| **Found with** | cloud-init 26.1-0ubuntu1~24.04.1 (Ubuntu 24.04 package) |
+| **Date** | 2026-11-29 |
+| **Status** | `confirmed` · upstream issues not searched yet |
+| **Kind** | Crash (unhandled exception) instead of a validation message |
+
+**What happens.** When the schema error is at the document root (path `''`),
+the annotator looks up a line mark for `''`, does not find one, and raises
+`KeyError: ''`. The user gets a traceback instead of the error. Without
+`--annotate` the same file gives a normal `Invalid user-data` message.
+
+**Repro.**
+```bash
+printf '#cloud-config\n' > header-only.yaml      # YAML loads as None
+cloud-init schema -c header-only.yaml             # exit 1, "Invalid user-data"
+cloud-init schema -c header-only.yaml --annotate  # exit 1, traceback, KeyError: ''
+
+printf '#cloud-config\n- a\n' > list-root.yaml   # root is a list, not a map
+cloud-init schema -c list-root.yaml --annotate    # same KeyError: ''
+
+printf '#cloud-config\n{}\n' > empty-map.yaml    # control: valid in both modes
+```
+Underlying error (from the first traceback frame):
+`SchemaValidationError: Cloud config schema errors: : None is not of type 'object'`.
+
+**Expected.** An annotated file with the root error reported, e.g. at line 1,
+and exit 1, without a traceback.
+
+**Next steps.** Search issues for "annotate KeyError"; check the latest
+upstream `main` to see if it is already fixed; the fix is likely a fallback
+line for the root path in `_build_errors_by_line`. A good candidate for a
+first upstream PR (bug + unit test).
+
+**Workaround in this repo.** `cloud-config/baseline.yaml` starts as `{}`
+rather than comments only, until the first rule adds real keys.
+
+---
+
+## F-004 · LXD: user-data served via devlxd is re-serialized, not passed through
+
+| | |
+|---|---|
+| **Owner** | LXD (Canonical) |
+| **Upstream** | <https://github.com/canonical/lxd> (issues) |
+| **Component** | devlxd API (`/dev/lxd/sock`, `GET /1.0/config/<key>`) for `cloud-init.user-data` and `user.user-data` |
+| **Found with** | LXD 5.21.10 LTS (snap, rev 41505); ubuntu:24.04 container |
+| **Date** | 2026-11-29 |
+| **Status** | `confirmed` (behaviour) · intent unknown, docs and upstream issues not checked yet |
+| **Kind** | Surprising behaviour; functional impact not shown yet |
+
+**What happens.** `lxc config get <inst> cloud-init.user-data` returns the
+user-data byte for byte, but what the instance receives from devlxd (and what
+cloud-init stores in `/var/lib/cloud/instance/user-data.txt`) has been parsed
+and re-emitted as YAML:
+
+- comments are dropped, except the leading comment block right after
+  `#cloud-config` (inline comments are dropped too);
+- top-level keys are sorted alphabetically (`runcmd` then `bootcmd` becomes
+  `bootcmd` then `runcmd`), the typical result of marshalling a Go map;
+- quoting and flow style are normalized (`[echo, hi]` becomes a block list,
+  `'echo single'` loses its quotes).
+
+The parsed content is equal (`yaml.safe_load(sent) == yaml.safe_load(served)`
+in all cases tried), and the `#cloud-config` header is kept. Same result with
+the legacy `user.user-data` key.
+
+**Repro (inside a container).**
+```bash
+lxc launch ubuntu:24.04 ud -c cloud-init.user-data="$(printf '#cloud-config\nruncmd:\n  - [echo, hi]  # c\nbootcmd:\n  - x\n')"
+lxc config get ud cloud-init.user-data                       # as sent
+lxc exec ud -- curl -s --unix-socket /dev/lxd/sock \
+  http://lxd/1.0/config/cloud-init.user-data                 # re-serialized
+```
+
+**Why it might matter.** Unverified hypotheses to test before reporting:
+Jinja-templated user-data (`## template: jinja` first line) or YAML that only
+parses after templating; YAML features whose re-emission changes meaning
+(anchors, tags, `!!binary`); very large user-data. Also confusing when
+debugging, since `lxc config get` and the guest disagree.
+
+**Next steps.** Find the devlxd code path (likely related to merging
+`cloud-init.ssh-keys.*` into user-data) and whether it is documented; test a
+Jinja template; test in a VM (devlxd via the agent) and on LXD `latest/stable`;
+search issues.
+
+**Workaround in this repo.** Tests compare user-data after YAML parsing, never
+as text.
+
+---
+
 ## Not bugs (expected behaviour, do not report)
 
 - **`pkill -f <pattern>` killed its own shell** (exit 144). `-f` matches the
