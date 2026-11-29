@@ -203,3 +203,11 @@ def delete(name: str, *, timeout: float = 120) -> None:
             f"{name}: still exists after `lxc delete --force` "
             f"(exit {proc.returncode}): {proc.stderr.strip()}"
         )
+
+
+def list_names(prefix: str) -> list[str]:
+    """Names of all instances whose name starts with prefix."""
+    proc = _lxc(["list", prefix, "--format", "csv", "-c", "n"], timeout=30)
+    # lxc's filter is a prefix match; re-check so the contract does not
+    # depend on lxc's filter syntax.
+    return [n for n in proc.stdout.split() if n.startswith(prefix)]

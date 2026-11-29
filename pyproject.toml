@@ -12,6 +12,7 @@ test = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]   # lets tests and conftest.py `import lxd`
 addopts = [
     "-ra",               # summary line for every skip/xfail, with its reason
     "--strict-markers",  # a typo in @pytest.mark.<name> is an error
