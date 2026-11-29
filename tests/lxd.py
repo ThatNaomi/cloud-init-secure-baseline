@@ -154,3 +154,45 @@ def wait_for_cloud_init(name: str, *, timeout: float = 600) -> CloudInitStatus:
             f"stderr: {proc.stderr.strip()}"
         ) from exc
     return CloudInitStatus(exit_code=proc.returncode, report=report)
+
+
+def ipv4(name: str, *, timeout: float = 120, interval: float = 2) -> str:
+    """Return the instance's first global IPv4 address, waiting for DHCP.
+
+    Does not assume an interface name: it is eth0 in containers but e.g.
+    enp5s0 in VMs. In a VM the address is reported by the LXD agent, so
+    this also waits for the agent.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        proc = _lxc(["query", f"/1.0/instances/{name}/state"], timeout=15)
+        network = json.loads(proc.stdout).get("network") or {}
+        for iface, info in sorted(network.items()):
+            if iface == "lo":
+                continue
+            for addr in info.get("addresses", []):
+                if addr["family"] == "inet" and addr["scope"] == "global":
+                    return addr["address"]
+        if time.monotonic() >= deadline:
+            raise LXDError(f"{name}: no global IPv4 address after {timeout}s")
+        time.sleep(interval)
+
+
+def exists(name: str) -> bool:
+    """Whether an instance with this name exists (in any state)."""
+    proc = _lxc(["query", f"/1.0/instances/{name}"], timeout=15, check=False)
+    return proc.returncode == 0
+
+
+def delete(name: str, *, timeout: float = 120) -> None:
+    """Force-delete the instance. Succeeds if it is already gone.
+
+    Checks the result instead of parsing lxc's error messages: if the
+    instance still exists afterwards, raises LXDError.
+    """
+    proc = _lxc(["delete", "--force", name], timeout=timeout, check=False)
+    if exists(name):
+        raise LXDError(
+            f"{name}: still exists after `lxc delete --force` "
+            f"(exit {proc.returncode}): {proc.stderr.strip()}"
+        )
