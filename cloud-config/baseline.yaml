@@ -1,0 +1,7 @@
+#cloud-config
+# Secure baseline for Ubuntu 22.04 and 24.04 instances.
+# Rules are added one at a time; README.md explains what each one protects.
+
+# Empty mapping until the first rule adds keys: a comments-only file loads as
+# null, which fails schema validation.
+{}
