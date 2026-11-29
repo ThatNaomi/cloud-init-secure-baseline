@@ -1,0 +1,25 @@
+# This repo is not an installable package: pyproject.toml only declares the
+# test dependencies (PEP 735 dependency groups) and the pytest settings.
+
+[dependency-groups]
+# Lower bounds are the versions the suite is actually tested with.
+test = [
+    "pytest>=9.2",
+    "pytest-timeout>=2.4",
+    "paramiko>=5.1",
+    "PyYAML>=6.0.4",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = [
+    "-ra",               # summary line for every skip/xfail, with its reason
+    "--strict-markers",  # a typo in @pytest.mark.<name> is an error
+]
+xfail_strict = true      # an xfail test that passes is reported as a failure
+
+# Safety net for hangs (cloud-init never finishing, SSH stuck). The "signal"
+# method raises inside the test, so fixture teardown still deletes the
+# instance; the "thread" method would kill the process and leak it.
+timeout = 900
+timeout_method = "signal"
